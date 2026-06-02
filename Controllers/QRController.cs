@@ -20,22 +20,26 @@ namespace AttendanceTrackerMicroservices.Controllers
         // This is required for generating unique token so that user cannot reused
         // the same login page.
         private readonly IDistributedCache _qrCodeTokenCache;
+        private readonly ILogger<QRController> _logger;
         
         private readonly IAuthService _authService;
         private readonly ITrackerService _trackerService;
         private readonly IHubContext<RefreshHub> _hubContext;
         private static readonly object _sessionTokenLock = new object();
 
+
         public QRController(
             IDistributedCache qrCodeTokenCache,
             IAuthService authService,
             ITrackerService trackerService,
-            IHubContext<RefreshHub> hubContext)
+            IHubContext<RefreshHub> hubContext,
+            ILogger<QRController> logger)
         {
             _qrCodeTokenCache = qrCodeTokenCache;
             _authService = authService;
             _hubContext = hubContext;
             _trackerService = trackerService;
+            _logger = logger;
         }
 
         public IActionResult Index()
@@ -138,6 +142,7 @@ namespace AttendanceTrackerMicroservices.Controllers
                     // RecordAttendance() method
                     TempData["Token"] = model.Token;
                     TempData["UserInfo"] = JsonConvert.SerializeObject(user);
+                    _logger.LogInformation("Redirecting to record attendance: Token: {Token}, UserInfo: {@user}", model.Token, user);
                     return RedirectToAction("RecordAttendance", "QR");
                 }
                 else
@@ -146,6 +151,7 @@ namespace AttendanceTrackerMicroservices.Controllers
                 }
             }
             // If we got this far, something failed, redisplay form
+            _logger.LogInformation("Authentication failed, ModelState: {ModelState}", ModelState);
             return UnauthorizedAction("Something went wrong, please rescan QR and try again...");
         }
 
@@ -165,20 +171,27 @@ namespace AttendanceTrackerMicroservices.Controllers
                 userDTO = JsonConvert.DeserializeObject<UserDTO>(userJson);
             }
 
+            string? token = TempData["Token"]?.ToString();
             try
             {
                 AuthenticationVM model = new AuthenticationVM
                 {
-                    Token = TempData["Token"] as string,
-                    IsCheckIn = UserShouldCheckIn(userDTO?.ID),
-                    UserId = userDTO?.ID
+                    Token = token ?? string.Empty,
+                    IsCheckIn = UserShouldCheckIn(userDTO?.ID ?? string.Empty),
+                    UserId = userDTO?.ID ?? string.Empty
                 };
+
+                _logger.LogInformation("Authentication model: {@model}", model);
+                
                 return View(model);
             }
             catch (Exception ex)
             {
                 TempData["error"] = ex.Message;
+                _logger.LogInformation("Failed to populate authentication model: {Message}, " +
+                    "UserDTO: {@userDTO} " + " Token: {token}", ex.Message, userDTO, token);
             }
+
             return View();
         }
 
@@ -289,6 +302,8 @@ namespace AttendanceTrackerMicroservices.Controllers
 
             if (responseDTO == null || responseDTO.Result == null)
             {
+                _logger.LogInformation("Check in response is invalid, ResponseDTO: {@responseDTO}, Result: {@result}",
+                    responseDTO, responseDTO.Result);
                 throw new Exception("Something went wrong, result could not be retrieved!");
             }
 
