@@ -103,6 +103,8 @@ namespace AttendanceTrackerMicroservices.Controllers
         [HttpPost("logout")]
         public async Task<IActionResult> Logout()
         {
+            await HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
+            _tokenProvider.ClearToken();
             HttpContext.Session.Clear();
             return RedirectToAction("Index", "QR");
         }
